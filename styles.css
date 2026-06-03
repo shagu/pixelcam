@@ -45,9 +45,10 @@ html, body {
 canvas#viewport {
   display: block;
   background: #000;
+  image-rendering: -moz-crisp-edges;
+  image-rendering: -webkit-crisp-edges;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-  -ms-interpolation-mode: nearest-neighbor;
   box-shadow: 0 0 0 2px var(--border), 0 0 24px #0008;
 }
 

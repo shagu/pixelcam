@@ -5,8 +5,8 @@
   const SRC_W = 160
   const SRC_H = 144
   const DOT_SCALE = 3
-  const DOT_W = SRC_W * DOT_SCALE
-  const DOT_H = SRC_H * DOT_SCALE
+  const DOT_W = SRC_W * DOT_SCALE + 1
+  const DOT_H = SRC_H * DOT_SCALE + 1
 
   // palette data — each entry: { id, name, colors: [[r,g,b], ...] | null }
   // colors is null for the passthrough 'original' palette
@@ -260,11 +260,16 @@
     const dd = dstImageData.data
     const gR = gutter[0], gG = gutter[1], gB = gutter[2]
 
+    // Fill entire destination with gutter color (black frame on all 4 edges)
+    for (let i = 0; i < dd.length; i += 4) {
+      dd[i] = gR; dd[i + 1] = gG; dd[i + 2] = gB; dd[i + 3] = 255
+    }
+
     for (let y = 0; y < sh; y++) {
       for (let x = 0; x < sw; x++) {
         const si = (y * sw + x) * 4
         const r = sd[si], g = sd[si + 1], b = sd[si + 2]
-        const dx = x * 3, dy = y * 3
+        const dx = x * 3 + 1, dy = y * 3 + 1
         for (let oy = 0; oy < 3; oy++) {
           for (let ox = 0; ox < 3; ox++) {
             const di = ((dy + oy) * dw + (dx + ox)) * 4
@@ -318,24 +323,27 @@
 
   function applyScale() {
     currentScale = computeScale()
-    const cssW = SRC_W * currentScale
-    const cssH = SRC_H * currentScale
-    viewport.style.width = cssW + 'px'
-    viewport.style.height = cssH + 'px'
 
-    // dot-matrix only at scale >= 3; user intent is preserved across resize
     const canDot = currentScale >= DOT_SCALE
     btnDot.disabled = !canDot
     dotMatrixOn = dotMatrixDesired && canDot
 
-    // set canvas internal resolution
+    const unifiedMultiplier = Math.max(1, Math.round(currentScale / DOT_SCALE))
+
     if (pixelcamMode && dotMatrixOn) {
       if (viewport.width !== DOT_W) viewport.width = DOT_W
       if (viewport.height !== DOT_H) viewport.height = DOT_H
+
+      viewport.style.width = (DOT_W * unifiedMultiplier) + 'px'
+      viewport.style.height = (DOT_H * unifiedMultiplier) + 'px'
     } else {
       if (viewport.width !== SRC_W) viewport.width = SRC_W
       if (viewport.height !== SRC_H) viewport.height = SRC_H
+
+      viewport.style.width = ((SRC_W * DOT_SCALE * unifiedMultiplier) + unifiedMultiplier) + 'px'
+      viewport.style.height = ((SRC_H * DOT_SCALE * unifiedMultiplier) + unifiedMultiplier) + 'px'
     }
+
     vctx.imageSmoothingEnabled = false
 
     updateOverlayButtons()
@@ -364,12 +372,6 @@
       const palette = PALETTES[paletteIndex]
 
       if (!pixelcamMode) {
-        // passthrough original
-        if (viewport.width !== SRC_W) {
-          viewport.width = SRC_W
-          viewport.height = SRC_H
-          vctx.imageSmoothingEnabled = false
-        }
         vctx.drawImage(bufCrop, 0, 0)
       } else {
         // quantize and optionally expand
@@ -380,22 +382,11 @@
         bufProcCtx.putImageData(img, 0, 0)
 
         if (dotMatrixOn && currentScale >= DOT_SCALE) {
-          // 3x dot-matrix expansion
-          if (viewport.width !== DOT_W) {
-            viewport.width = DOT_W
-            viewport.height = DOT_H
-            vctx.imageSmoothingEnabled = false
-          }
           const dotImg = bufDotCtx.createImageData(DOT_W, DOT_H)
           expandDotMatrix(img, dotImg)
           bufDotCtx.putImageData(dotImg, 0, 0)
           vctx.drawImage(bufDot, 0, 0)
         } else {
-          if (viewport.width !== SRC_W) {
-            viewport.width = SRC_W
-            viewport.height = SRC_H
-            vctx.imageSmoothingEnabled = false
-          }
           vctx.drawImage(bufProc, 0, 0)
         }
       }
