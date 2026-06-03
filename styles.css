@@ -241,8 +241,9 @@ canvas#viewport {
   border: 1px solid var(--border);
   padding: 20px;
   max-width: 820px;
-  max-height: 800px;
-  overflow: auto;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
   cursor: default;
 }
 
@@ -285,6 +286,9 @@ canvas#viewport {
   flex-wrap: wrap;
   gap: 24px;
   justify-content: center;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 .snap-group {
