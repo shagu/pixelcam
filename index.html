@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PixelCam — GameBoy Webcam</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <div id="viewport-wrap">
+    <canvas id="viewport"></canvas>
+    <div id="flash" hidden></div>
+    <div id="viewport-overlay">
+      <button id="btn-stream" class="icon-btn" type="button" title="Toggle original / pixelcam (current: PixelCam)" aria-label="Toggle view">✎</button>
+      <button id="btn-dotmatrix" class="icon-btn" type="button" title="Toggle dot-matrix LCD effect (current: Off)" aria-label="Toggle dot-matrix" disabled>▦</button>
+    </div>
+    <div id="error-msg" hidden></div>
+  </div>
+  <div id="controls">
+    <div class="ctrl-group" role="group" aria-label="Capture">
+      <button id="btn-snapshot" type="button" title="Take snapshot">
+        <span class="btn-label">Trigger</span>
+        <span class="btn-sub">Single Photo</span>
+        <span class="btn-count">(Single)</span>
+      </button>
+      <button id="btn-burst" type="button" title="Burst: 5s delay, then 5 shots at 1/sec">
+        <span class="btn-label">Trigger</span>
+        <span class="btn-sub">Timed Burst</span>
+        <span class="btn-count">(5s delay/5 shots)</span>
+      </button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="Look">
+      <button id="btn-mode" type="button" title="Cycle palette">
+        <span class="btn-label">Mode</span>
+        <span id="mode-name" class="btn-sub">GameBoy Classic</span>
+        <span id="mode-count" class="btn-count">(4 Colors)</span>
+      </button>
+      <button id="btn-range" type="button" title="Closest Match: pick the palette colour nearest to each pixel. Full Palette: stretch luminance so the palette is used end-to-end.">
+        <span class="btn-label">Color Range</span>
+        <span id="range-name" class="btn-sub">Closest Match</span>
+        <span id="range-count" class="btn-count">(0–255)</span>
+      </button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="Output">
+      <button id="btn-gallery" type="button" title="Show captured snapshots" disabled>
+        <span class="btn-label">Gallery</span>
+        <span id="gallery-count" class="btn-sub">0</span>
+        <span class="btn-count">Images</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<video id="video" playsinline autoplay muted hidden></video>
+<canvas id="buf-crop" width="160" height="144" hidden></canvas>
+<canvas id="buf-proc" width="160" height="144" hidden></canvas>
+<canvas id="buf-dot" width="480" height="432" hidden></canvas>
+
+<div id="countdown" hidden></div>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-inner" role="dialog" aria-modal="true" data-stop>
+    <div class="modal-toolbar" data-stop>
+      <span id="modal-title">Snapshots</span>
+      <button id="btn-download-all" type="button" data-stop>Download All</button>
+      <button id="btn-clear-gallery" type="button" data-stop hidden>Clear Gallery</button>
+      <button id="btn-close-modal" type="button" data-stop title="Close">✕</button>
+    </div>
+    <div class="snap-grid" id="snap-grid" data-stop></div>
+    <p class="modal-hint">Click outside to close</p>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,743 @@
+(() => {
+  'use strict'
+
+  // dimensions
+  const SRC_W = 160
+  const SRC_H = 144
+  const DOT_SCALE = 3
+  const DOT_W = SRC_W * DOT_SCALE
+  const DOT_H = SRC_H * DOT_SCALE
+
+  // palette data — each entry: { id, name, colors: [[r,g,b], ...] | null }
+  // colors is null for the passthrough 'original' palette
+  const PALETTES = [
+    {
+      id: 'gb-classic',
+      name: 'GameBoy Classic',
+      colors: [
+        [8, 24, 32],
+        [52, 104, 86],
+        [136, 192, 112],
+        [224, 248, 208],
+      ],
+    },
+    {
+      id: 'gb-pocket',
+      name: 'GameBoy Pocket',
+      // 4-shade grayscale
+      colors: [
+        [0, 0, 0],
+        [85, 85, 85],
+        [170, 170, 170],
+        [255, 255, 255],
+      ],
+    },
+    {
+      id: 'gb-color',
+      name: 'GameBoy Color',
+      // 56 colors: 7 hue groups × 8 brightness levels (matches GBC hardware)
+      colors: [
+        // grays
+        [0, 0, 0], [64, 64, 64], [100, 100, 100], [160, 160, 160],
+        [128, 128, 128], [192, 192, 192], [224, 224, 224], [255, 255, 255],
+        // reds
+        [128, 32, 32], [192, 48, 48], [220, 90, 90], [244, 108, 108],
+        [232, 120, 120], [255, 160, 160], [255, 200, 200], [255, 224, 224],
+        // greens
+        [32, 128, 32], [48, 192, 48], [90, 220, 90], [108, 244, 108],
+        [120, 232, 120], [160, 255, 160], [200, 255, 200], [224, 255, 224],
+        // blues
+        [32, 32, 128], [48, 48, 192], [90, 90, 220], [108, 108, 244],
+        [120, 120, 232], [160, 160, 255], [200, 200, 255], [224, 224, 255],
+        // yellows / oranges
+        [128, 80, 32], [192, 112, 32], [220, 144, 64], [244, 172, 32],
+        [232, 168, 80], [255, 192, 112], [255, 216, 144], [255, 240, 176],
+        // purples / magentas
+        [128, 32, 128], [192, 48, 192], [220, 80, 220], [244, 108, 244],
+        [200, 112, 200], [232, 144, 232], [244, 176, 244], [255, 208, 255],
+        // cyans / teals
+        [32, 128, 128], [48, 192, 192], [80, 220, 220], [108, 244, 244],
+        [112, 216, 216], [144, 240, 240], [176, 255, 255], [208, 255, 255],
+      ],
+    },
+    {
+      id: 'vga-256',
+      name: 'Standard VGA',
+      // xterm-256: 16 ansi base + 6x6x6 color cube (levels 0/95/135/175/215/255) + 24 gray steps
+      colors: (() => {
+        const arr = [
+          [0, 0, 0], [128, 0, 0], [0, 128, 0], [128, 128, 0],
+          [0, 0, 128], [128, 0, 128], [0, 128, 128], [192, 192, 192],
+          [128, 128, 128], [255, 0, 0], [0, 255, 0], [255, 255, 0],
+          [0, 0, 255], [255, 0, 255], [0, 255, 255], [255, 255, 255],
+        ]
+        const levels = [0, 95, 135, 175, 215, 255]
+        for (let r = 0; r < 6; r++)
+          for (let g = 0; g < 6; g++)
+            for (let b = 0; b < 6; b++)
+              arr.push([levels[r], levels[g], levels[b]])
+        for (let i = 0; i < 24; i++) {
+          const v = 8 + i * 10
+          arr.push([v, v, v])
+        }
+        return arr
+      })(),
+    },
+    {
+      id: 'original',
+      name: 'Original',
+      colors: null,
+    },
+  ]
+
+  // dom references
+  const video = document.getElementById('video')
+  const viewport = document.getElementById('viewport')
+  const vctx = viewport.getContext('2d')
+  const bufCrop = document.getElementById('buf-crop')
+  const bufCropCtx = bufCrop.getContext('2d', { willReadFrequently: true })
+  const bufProc = document.getElementById('buf-proc')
+  const bufProcCtx = bufProc.getContext('2d')
+  const bufDot = document.getElementById('buf-dot')
+  const bufDotCtx = bufDot.getContext('2d')
+
+  const btnMode = document.getElementById('btn-mode')
+  const btnStream = document.getElementById('btn-stream')
+  const btnDot = document.getElementById('btn-dotmatrix')
+  const btnRange = document.getElementById('btn-range')
+  const btnSnap = document.getElementById('btn-snapshot')
+  const btnBurst = document.getElementById('btn-burst')
+  const btnGallery = document.getElementById('btn-gallery')
+  const galleryCount = document.getElementById('gallery-count')
+  const modeName = document.getElementById('mode-name')
+  const modeCount = document.getElementById('mode-count')
+  const overlay = document.getElementById('viewport-overlay')
+  const rangeName = document.getElementById('range-name')
+  const rangeCount = document.getElementById('range-count')
+  const errorMsg = document.getElementById('error-msg')
+
+  const modal = document.getElementById('modal')
+  const snapGrid = document.getElementById('snap-grid')
+  const modalTitle = document.getElementById('modal-title')
+  const btnDownloadAll = document.getElementById('btn-download-all')
+  const btnClearGallery = document.getElementById('btn-clear-gallery')
+  const btnCloseModal = document.getElementById('btn-close-modal')
+  const countdown = document.getElementById('countdown')
+
+  // no smoothing anywhere
+  for (const c of [vctx, bufCropCtx, bufProcCtx, bufDotCtx]) {
+    c.imageSmoothingEnabled = false
+  }
+
+  // state
+  let paletteIndex = 0       // gb classic default
+  let pixelcamMode = true    // filtered vs passthrough
+  let dotMatrixDesired = true // user intent
+  let dotMatrixOn = false    // effective (needs scale ≥ 3)
+  let fullRangeMode = false  // false = nearest-color, true = stretch luma first
+  let currentScale = 1
+
+  // palette quantization with per-palette LUT cache
+  const paletteCache = new WeakMap()
+
+  function getPaletteFlat(palette) {
+    if (!palette.colors) return null
+    let cache = paletteCache.get(palette)
+    if (!cache) {
+      const flat = new Uint8Array(palette.colors.length * 3)
+      for (let i = 0; i < palette.colors.length; i++) {
+        flat[i * 3] = palette.colors[i][0]
+        flat[i * 3 + 1] = palette.colors[i][1]
+        flat[i * 3 + 2] = palette.colors[i][2]
+      }
+      cache = { flat, lut: new Int16Array(1 << 15).fill(-1) }
+      paletteCache.set(palette, cache)
+    }
+    return cache
+  }
+
+  // saturation boost: pushes channels away from luma to keep chromatic palette colors vivid
+  // auto-disabled for pure-grayscale palettes
+  const SAT_BOOST = 1.6
+
+  function boostSaturation(r, g, b) {
+    const luma = 0.299 * r + 0.587 * g + 0.114 * b
+    let nr = luma + (r - luma) * SAT_BOOST
+    let ng = luma + (g - luma) * SAT_BOOST
+    let nb = luma + (b - luma) * SAT_BOOST
+    if (nr < 0) nr = 0; else if (nr > 255) nr = 255
+    if (ng < 0) ng = 0; else if (ng > 255) ng = 255
+    if (nb < 0) nb = 0; else if (nb > 255) nb = 255
+    return [nr | 0, ng | 0, nb | 0]
+  }
+
+  // nearest-color quantization with 5-bit LUT cache for speed
+  function quantizeImageData(imageData, palette) {
+    if (!palette.colors) return
+    const cache = getPaletteFlat(palette)
+    const flat = cache.flat
+    const lut = cache.lut
+    const nColors = flat.length / 3
+    const data = imageData.data
+    // skip saturation boost for grayscale-only palettes
+    let isGrayPalette = true
+    for (let p = 0; p < nColors; p++) {
+      if (flat[p * 3] !== flat[p * 3 + 1] || flat[p * 3] !== flat[p * 3 + 2]) {
+        isGrayPalette = false
+        break
+      }
+    }
+    for (let i = 0; i < data.length; i += 4) {
+      let r = data[i], g = data[i + 1], b = data[i + 2]
+      if (!isGrayPalette) {
+        const boosted = boostSaturation(r, g, b)
+        r = boosted[0]; g = boosted[1]; b = boosted[2]
+      }
+      // 5-bit key for LUT lookup
+      const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3)
+      let idx = lut[key]
+      if (idx < 0) {
+        let best = 0
+        let bestD = Infinity
+        for (let p = 0; p < nColors; p++) {
+          const dr = r - flat[p * 3]
+          const dg = g - flat[p * 3 + 1]
+          const db = b - flat[p * 3 + 2]
+          const d = dr * dr + dg * dg + db * db
+          if (d < bestD) { bestD = d; best = p }
+        }
+        idx = best
+        lut[key] = idx
+      }
+      data[i] = flat[idx * 3]
+      data[i + 1] = flat[idx * 3 + 1]
+      data[i + 2] = flat[idx * 3 + 2]
+    }
+  }
+
+  // luma min/max measurement
+  let lastLumaMin = 0, lastLumaMax = 255
+  function measureLuma(imageData) {
+    const data = imageData.data
+    let lo = 255, hi = 0
+    for (let i = 0; i < data.length; i += 4) {
+      const l = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
+      if (l < lo) lo = l
+      if (l > hi) hi = l
+    }
+    lastLumaMin = lo | 0
+    lastLumaMax = hi | 0
+  }
+
+  // stretch luma so darkest pixel → black, brightest → white, preserving chroma offsets
+  function stretchLuminance(imageData) {
+    measureLuma(imageData)
+    const data = imageData.data
+    const range = lastLumaMax - lastLumaMin
+    if (range < 1) return
+    const lumaMin = lastLumaMin
+    const scale = 255 / range
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i], g = data[i + 1], b = data[i + 2]
+      const l = 0.299 * r + 0.587 * g + 0.114 * b
+      const newL = (l - lumaMin) * scale
+      const dl = newL - l
+      let nr = r + dl, ng = g + dl, nb = b + dl
+      if (nr < 0) nr = 0; else if (nr > 255) nr = 255
+      if (ng < 0) ng = 0; else if (ng > 255) ng = 255
+      if (nb < 0) nb = 0; else if (nb > 255) nb = 255
+      data[i] = nr | 0
+      data[i + 1] = ng | 0
+      data[i + 2] = nb | 0
+    }
+  }
+
+  // expand 1x → 3x: 2x2 source block + black gutter per pixel
+  function expandDotMatrix(srcImageData, dstImageData, gutter = [0, 0, 0]) {
+    const sw = srcImageData.width, sh = srcImageData.height
+    const dw = dstImageData.width
+    const sd = srcImageData.data
+    const dd = dstImageData.data
+    const gR = gutter[0], gG = gutter[1], gB = gutter[2]
+
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const si = (y * sw + x) * 4
+        const r = sd[si], g = sd[si + 1], b = sd[si + 2]
+        const dx = x * 3, dy = y * 3
+        for (let oy = 0; oy < 3; oy++) {
+          for (let ox = 0; ox < 3; ox++) {
+            const di = ((dy + oy) * dw + (dx + ox)) * 4
+            const isGutter = ox === 2 || oy === 2
+            if (isGutter) {
+              dd[di] = gR; dd[di + 1] = gG; dd[di + 2] = gB
+            } else {
+              dd[di] = r; dd[di + 1] = g; dd[di + 2] = b
+            }
+            dd[di + 3] = 255
+          }
+        }
+      }
+    }
+  }
+
+  // crop video to 160x144 centered, maintaining 10:9 ratio
+  function drawCroppedVideo(ctx) {
+    const vw = video.videoWidth
+    const vh = video.videoHeight
+    if (!vw || !vh) return false
+    const targetAspect = SRC_W / SRC_H
+    const srcAspect = vw / vh
+    let sx, sy, sW, sH
+    if (srcAspect > targetAspect) {
+      // crop sides
+      sH = vh
+      sW = Math.round(vh * targetAspect)
+      sx = Math.floor((vw - sW) / 2)
+      sy = 0
+    } else {
+      sW = vw
+      sH = Math.round(vw / targetAspect)
+      sx = 0
+      sy = Math.floor((vh - sH) / 2)
+    }
+    ctx.drawImage(video, sx, sy, sW, sH, 0, 0, SRC_W, SRC_H)
+    return true
+  }
+
+  // integer scale: largest factor that fits the viewport
+  function computeScale() {
+    const wrap = document.getElementById('viewport-wrap')
+    const availW = wrap.clientWidth
+    const availH = wrap.clientHeight
+    if (availW <= 0 || availH <= 0) return 1
+    const sx = Math.floor(availW / SRC_W)
+    const sy = Math.floor(availH / SRC_H)
+    return Math.max(1, Math.min(sx, sy))
+  }
+
+  function applyScale() {
+    currentScale = computeScale()
+    const cssW = SRC_W * currentScale
+    const cssH = SRC_H * currentScale
+    viewport.style.width = cssW + 'px'
+    viewport.style.height = cssH + 'px'
+
+    // dot-matrix only at scale >= 3; user intent is preserved across resize
+    const canDot = currentScale >= DOT_SCALE
+    btnDot.disabled = !canDot
+    dotMatrixOn = dotMatrixDesired && canDot
+
+    // set canvas internal resolution
+    if (pixelcamMode && dotMatrixOn) {
+      if (viewport.width !== DOT_W) viewport.width = DOT_W
+      if (viewport.height !== DOT_H) viewport.height = DOT_H
+    } else {
+      if (viewport.width !== SRC_W) viewport.width = SRC_W
+      if (viewport.height !== SRC_H) viewport.height = SRC_H
+    }
+    vctx.imageSmoothingEnabled = false
+
+    updateOverlayButtons()
+    positionOverlay()
+  }
+
+  function updateOverlayButtons() {
+    btnStream.classList.toggle('active', pixelcamMode)
+    btnStream.title = `Toggle original / pixelcam (current: ${pixelcamMode ? 'PixelCam' : 'Original'})`
+    btnDot.classList.toggle('active', dotMatrixOn)
+    btnDot.title = `Toggle dot-matrix LCD effect (current: ${dotMatrixOn ? 'On' : 'Off'})`
+  }
+
+  function positionOverlay() {
+    const r = viewport.getBoundingClientRect()
+    const wrapR = viewport.parentElement.getBoundingClientRect()
+    overlay.style.left = (r.right - wrapR.left + 8) + 'px'
+    overlay.style.top = (r.top - wrapR.top) + 'px'
+  }
+
+  // main render loop
+  function render() {
+    if (video.readyState >= 2) {
+      drawCroppedVideo(bufCropCtx)
+
+      const palette = PALETTES[paletteIndex]
+
+      if (!pixelcamMode) {
+        // passthrough original
+        if (viewport.width !== SRC_W) {
+          viewport.width = SRC_W
+          viewport.height = SRC_H
+          vctx.imageSmoothingEnabled = false
+        }
+        vctx.drawImage(bufCrop, 0, 0)
+      } else {
+        // quantize and optionally expand
+        const img = bufCropCtx.getImageData(0, 0, SRC_W, SRC_H)
+        if (fullRangeMode) stretchLuminance(img)
+        else measureLuma(img)
+        quantizeImageData(img, palette)
+        bufProcCtx.putImageData(img, 0, 0)
+
+        if (dotMatrixOn && currentScale >= DOT_SCALE) {
+          // 3x dot-matrix expansion
+          if (viewport.width !== DOT_W) {
+            viewport.width = DOT_W
+            viewport.height = DOT_H
+            vctx.imageSmoothingEnabled = false
+          }
+          const dotImg = bufDotCtx.createImageData(DOT_W, DOT_H)
+          expandDotMatrix(img, dotImg)
+          bufDotCtx.putImageData(dotImg, 0, 0)
+          vctx.drawImage(bufDot, 0, 0)
+        } else {
+          if (viewport.width !== SRC_W) {
+            viewport.width = SRC_W
+            viewport.height = SRC_H
+            vctx.imageSmoothingEnabled = false
+          }
+          vctx.drawImage(bufProc, 0, 0)
+        }
+      }
+    }
+    requestAnimationFrame(render)
+  }
+
+  // each shot produces 3 variants: raw (160x144), processed (160x144), dot-matrix (480x432)
+  function captureSnapshot() {
+    if (video.readyState < 2) return null
+    drawCroppedVideo(bufCropCtx)
+    const rawImg = bufCropCtx.getImageData(0, 0, SRC_W, SRC_H)
+
+    const palette = PALETTES[paletteIndex]
+    const procImg = new ImageData(
+      new Uint8ClampedArray(rawImg.data),
+      SRC_W,
+      SRC_H,
+    )
+    if (fullRangeMode) stretchLuminance(procImg)
+    quantizeImageData(procImg, palette)
+
+    // raw 1x
+    const rawCanvas = document.createElement('canvas')
+    rawCanvas.width = SRC_W; rawCanvas.height = SRC_H
+    rawCanvas.getContext('2d').putImageData(rawImg, 0, 0)
+
+    // processed 1x
+    const procCanvas = document.createElement('canvas')
+    procCanvas.width = SRC_W; procCanvas.height = SRC_H
+    procCanvas.getContext('2d').putImageData(procImg, 0, 0)
+
+    // processed 3x + dot-matrix
+    const dotCanvas = document.createElement('canvas')
+    dotCanvas.width = DOT_W; dotCanvas.height = DOT_H
+    const dctx = dotCanvas.getContext('2d')
+    const dotImg = dctx.createImageData(DOT_W, DOT_H)
+    expandDotMatrix(procImg, dotImg)
+    dctx.putImageData(dotImg, 0, 0)
+
+    const shot = {
+      ts: new Date().toISOString().replace(/[:.]/g, '-'),
+      rawUrl: '',
+      procUrl: '',
+      dotUrl: '',
+    }
+    addToGallery(shot)
+    // blob URLs (not data:) so browsers don't block them
+    canvasToBlobUrl(rawCanvas).then((u) => { shot.rawUrl = u; refreshGalleryUrls(shot) })
+    canvasToBlobUrl(procCanvas).then((u) => { shot.procUrl = u; refreshGalleryUrls(shot) })
+    canvasToBlobUrl(dotCanvas).then((u) => { shot.dotUrl = u; refreshGalleryUrls(shot) })
+    return shot
+  }
+
+  function canvasToBlobUrl(canvas) {
+    return new Promise((resolve) => {
+      canvas.toBlob((blob) => {
+        resolve(blob ? URL.createObjectURL(blob) : '')
+      }, 'image/png')
+    })
+  }
+
+  // update gallery DOM when blob URLs resolve
+  function refreshGalleryUrls(shot) {
+    if (modal.hidden) return
+    const nodes = snapGrid.querySelectorAll(`[data-shot-ts="${shot.ts}"]`)
+    nodes.forEach((el) => {
+      const url = shot[el.dataset.shotKey]
+      if (!url) return
+      if (el.tagName === 'IMG') el.src = url
+      else el.href = url
+    })
+  }
+
+  // gallery: newest first, stored as blob URLs
+  const gallery = []
+
+  function addToGallery(shot) {
+    gallery.unshift(shot)
+    updateGalleryButton()
+  }
+  function updateGalleryButton() {
+    galleryCount.textContent = String(gallery.length)
+    btnGallery.disabled = gallery.length === 0
+  }
+  function clearGallery() {
+    for (const shot of gallery) {
+      if (shot.rawUrl) URL.revokeObjectURL(shot.rawUrl)
+      if (shot.procUrl) URL.revokeObjectURL(shot.procUrl)
+      if (shot.dotUrl) URL.revokeObjectURL(shot.dotUrl)
+    }
+    gallery.length = 0
+    updateGalleryButton()
+    modal.hidden = true
+  }
+
+  const VARIANTS = [
+    { key: 'rawUrl',  label: 'Raw',           suffix: 'raw' },
+    { key: 'procUrl', label: 'Processed',     suffix: 'processed' },
+    { key: 'dotUrl', label: 'Dot-Matrix 3×', suffix: 'dotmatrix' },
+  ]
+
+  // stagger downloads so browsers don't throttle them
+  function downloadAll(shots) {
+    let delay = 0
+    shots.forEach((shot, i) => {
+      const idxSuffix = shots.length === 1 ? '' : '-' + String(i + 1).padStart(2, '0')
+      VARIANTS.forEach((v) => {
+        const filename = `pixelcam-${shot.ts}-${v.suffix}${idxSuffix}.png`
+        setTimeout(() => triggerDownload(shot[v.key], filename), delay)
+        delay += 150
+      })
+    })
+  }
+  function triggerDownload(url, filename) {
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  }
+
+  function renderShotsInto(container, shots) {
+    container.innerHTML = ''
+    shots.forEach((shot, i) => {
+      const idxSuffix = shots.length === 1 ? '' : '-' + String(i + 1).padStart(2, '0')
+      const group = document.createElement('div')
+      group.className = 'snap-group'
+      VARIANTS.forEach((v) => {
+        const fig = document.createElement('figure')
+        const cap = document.createElement('figcaption')
+        cap.textContent = v.label
+        fig.appendChild(cap)
+
+        const link = document.createElement('a')
+        link.href = shot[v.key] || '#'
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        link.className = 'snap-img-link'
+        link.title = 'Open image in new tab'
+        link.dataset.shotTs = shot.ts
+        link.dataset.shotKey = v.key
+        const img = document.createElement('img')
+        img.src = shot[v.key] || ''
+        img.alt = `${v.label} snapshot`
+        img.dataset.shotTs = shot.ts
+        img.dataset.shotKey = v.key
+        link.appendChild(img)
+        fig.appendChild(link)
+
+        const dl = document.createElement('a')
+        dl.href = shot[v.key] || '#'
+        dl.download = `pixelcam-${shot.ts}-${v.suffix}${idxSuffix}.png`
+        dl.textContent = 'Download'
+        dl.dataset.shotTs = shot.ts
+        dl.dataset.shotKey = v.key
+        fig.appendChild(dl)
+
+        group.appendChild(fig)
+      })
+      container.appendChild(group)
+    })
+  }
+
+  let currentModalShots = []
+
+  function showGallery() {
+    if (!gallery.length) return
+    currentModalShots = gallery.slice()
+    modalTitle.textContent = `Gallery (${gallery.length})`
+    btnClearGallery.hidden = false
+    renderShotsInto(snapGrid, currentModalShots)
+    modal.hidden = false
+  }
+
+  // white flash overlay on capture
+  const flashEl = document.getElementById('flash')
+  function positionFlash() {
+    const r = viewport.getBoundingClientRect()
+    const wrapR = viewport.parentElement.getBoundingClientRect()
+    flashEl.style.left = (r.left - wrapR.left) + 'px'
+    flashEl.style.top = (r.top - wrapR.top) + 'px'
+    flashEl.style.width = r.width + 'px'
+    flashEl.style.height = r.height + 'px'
+  }
+  function flashCapture() {
+    positionFlash()
+    flashEl.hidden = false
+    // restart css animation
+    flashEl.classList.remove('active')
+    void flashEl.offsetWidth
+    flashEl.classList.add('active')
+    clearTimeout(flashCapture._t)
+    flashCapture._t = setTimeout(() => {
+      flashEl.classList.remove('active')
+      flashEl.hidden = true
+    }, 240)
+  }
+
+  function takeSnapshot() {
+    const shot = captureSnapshot()
+    if (shot) flashCapture()
+  }
+
+  // burst: 5s countdown then 5 shots at 1/sec
+  const BURST_DELAY_S = 5
+  const BURST_COUNT = 5
+  const BURST_INTERVAL_MS = 1000
+  let burstActive = false
+
+  function showCountdown(text) {
+    countdown.textContent = text
+    countdown.hidden = false
+  }
+  function hideCountdown() {
+    countdown.hidden = true
+  }
+
+  async function runBurst() {
+    if (burstActive) return
+    burstActive = true
+    btnBurst.disabled = true
+    btnSnap.disabled = true
+    try {
+      // countdown
+      for (let s = BURST_DELAY_S; s > 0; s--) {
+        showCountdown(String(s))
+        await new Promise((r) => setTimeout(r, 1000))
+      }
+      hideCountdown()
+      // shoot frames
+      for (let i = 0; i < BURST_COUNT; i++) {
+        captureSnapshot()
+        flashCapture()
+        if (i < BURST_COUNT - 1) {
+          await new Promise((r) => setTimeout(r, BURST_INTERVAL_MS))
+        }
+      }
+    } finally {
+      hideCountdown()
+      burstActive = false
+      btnBurst.disabled = false
+      btnSnap.disabled = false
+    }
+  }
+
+  function paletteLabel(p) {
+    return p.colors ? `${p.name} (${p.colors.length})` : p.name
+  }
+
+  function updateModeButton() {
+    const p = PALETTES[paletteIndex]
+    modeName.textContent = p.name
+    modeCount.textContent = p.colors
+      ? `(${p.colors.length} Colors)`
+      : '(16.7M Colors)'
+  }
+
+  // event handlers
+  btnMode.addEventListener('click', () => {
+    paletteIndex = (paletteIndex + 1) % PALETTES.length
+    updateModeButton()
+  })
+
+  btnStream.addEventListener('click', () => {
+    pixelcamMode = !pixelcamMode
+    updateOverlayButtons()
+  })
+
+  btnDot.addEventListener('click', () => {
+    if (btnDot.disabled) return
+    dotMatrixDesired = !dotMatrixDesired
+    applyScale()
+  })
+
+  btnRange.addEventListener('click', () => {
+    fullRangeMode = !fullRangeMode
+    rangeName.textContent = fullRangeMode ? 'Full Palette' : 'Closest Match'
+    rangeCount.textContent = fullRangeMode
+      ? `(${lastLumaMin}\u2013${lastLumaMax})`
+      : '(Auto)'
+  })
+
+  // update color range button every 250ms for live luma readout
+  setInterval(() => {
+    rangeCount.textContent = fullRangeMode
+      ? `(${lastLumaMin}\u2013${lastLumaMax})`
+      : '(Auto)'
+  }, 250)
+
+  btnSnap.addEventListener('click', takeSnapshot)
+  btnBurst.addEventListener('click', runBurst)
+  btnGallery.addEventListener('click', showGallery)
+  btnDownloadAll.addEventListener('click', () => {
+    if (currentModalShots.length) downloadAll(currentModalShots)
+  })
+  btnClearGallery.addEventListener('click', () => {
+    if (confirm('Clear all ' + gallery.length + ' snapshots from the gallery?')) {
+      clearGallery()
+    }
+  })
+  btnCloseModal.addEventListener('click', () => { modal.hidden = true })
+
+  modal.addEventListener('click', (e) => {
+    // close only on backdrop click
+    if (e.target === modal) modal.hidden = true
+  })
+
+  window.addEventListener('resize', applyScale)
+
+  // init: request camera, start render loop
+  async function init() {
+    updateModeButton()
+    updateOverlayButtons()
+    rangeName.textContent = 'Closest Match'
+    rangeCount.textContent = '(Auto)'
+    updateGalleryButton()
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showError('getUserMedia not supported in this browser.')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
+        audio: false,
+      })
+      video.srcObject = stream
+      await video.play()
+      applyScale()
+      requestAnimationFrame(render)
+    } catch (err) {
+      showError('Camera access denied or unavailable: ' + (err && err.message ? err.message : err))
+    }
+  }
+
+  function showError(msg) {
+    errorMsg.textContent = msg
+    errorMsg.hidden = false
+    viewport.hidden = true
+  }
+
+  init()
+})()
