@@ -279,6 +279,10 @@ canvas#viewport {
   font-size: 16px;
   padding: 4px 10px;
 }
+.modal-toolbar #btn-close-modal:hover {
+  background: var(--accent);
+  color: #000;
+}
 
 .snap-grid {
   display: flex;
