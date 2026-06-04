@@ -315,12 +315,11 @@
 
         // apply contrast shift (dampened to 52 for optimal checkerboards)
         const ditherOffset = (bayerNormalized - 0.5) * 52
-        const finalBrightness = Math.max(0, Math.min(255, brightness + ditherOffset))
 
-        // write uniform grayscale back to frame buffer
-        data[i]     = finalBrightness | 0
-        data[i + 1] = finalBrightness | 0
-        data[i + 2] = finalBrightness | 0
+        // apply offset directly to original R, G, B channels to preserve color
+        data[i]     = Math.max(0, Math.min(255, r + ditherOffset)) | 0
+        data[i + 1] = Math.max(0, Math.min(255, g + ditherOffset)) | 0
+        data[i + 2] = Math.max(0, Math.min(255, b + ditherOffset)) | 0
       }
     }
   }
