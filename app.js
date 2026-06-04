@@ -87,6 +87,29 @@
       ],
     },
     {
+      id: 'ega-16',
+      name: 'Standard EGA',
+      // IBM EGA 16-color palette (DAC values × 51 to approximate standard EGA colors)
+      colors: [
+        [0, 0, 0],         // black
+        [0, 0, 170],       // blue
+        [0, 170, 0],       // green
+        [0, 170, 170],     // cyan
+        [170, 0, 0],       // red
+        [170, 0, 170],     // magenta
+        [139, 119, 42],    // brown
+        [170, 170, 170],   // light gray
+        [85, 85, 85],      // dark gray
+        [85, 85, 255],     // light blue
+        [85, 255, 85],     // light green
+        [85, 255, 255],    // light cyan
+        [255, 85, 85],     // light red
+        [255, 85, 255],    // light magenta
+        [255, 255, 85],    // yellow
+        [255, 255, 255],   // white
+      ],
+    },
+    {
       id: 'vga-256',
       name: 'Standard VGA',
       // xterm-256: 16 ansi base + 6x6x6 color cube (levels 0/95/135/175/215/255) + 24 gray steps
