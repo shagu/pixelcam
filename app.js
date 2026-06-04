@@ -136,6 +136,8 @@
   const btnBurst = document.getElementById('btn-burst')
   const btnGallery = document.getElementById('btn-gallery')
   const galleryCount = document.getElementById('gallery-count')
+  const galleryPreview = document.getElementById('gallery-preview')
+  const galleryPreviewCtx = galleryPreview.getContext('2d')
   const modeName = document.getElementById('mode-name')
   const modeCount = document.getElementById('mode-count')
   const overlay = document.getElementById('viewport-overlay')
@@ -575,6 +577,10 @@
 
   // update gallery DOM when blob URLs resolve
   function refreshGalleryUrls(shot) {
+    // Update gallery button preview when processed URL is ready (always)
+    if (shot.procUrl) updateGalleryPreview()
+
+    // Only update grid items if modal is open
     if (modal.hidden) return
     const nodes = snapGrid.querySelectorAll(`[data-shot-ts="${shot.ts}"]`)
     nodes.forEach((el) => {
@@ -595,6 +601,76 @@
   function updateGalleryButton() {
     galleryCount.textContent = String(gallery.length)
     btnGallery.disabled = gallery.length === 0
+    // update preview: show last processed image or dark placeholder
+    updateGalleryPreview()
+  }
+
+  // track last previewed shot ts so stale onload callbacks don't overwrite
+  let previewedShotTs = ''
+  let previewRawImg = null
+  let previewProcImg = null
+
+  function updateGalleryPreview() {
+    if (gallery.length === 0) {
+      galleryPreview.hidden = true
+      return
+    }
+    const last = gallery[0]
+    const hasData = last.rawUrl || last.procUrl
+    if (!hasData) {
+      galleryPreview.hidden = true
+      return
+    }
+    // bail out if we already rendered this shot
+    if (previewedShotTs === last.ts) return
+
+    const needsRaw = last.rawUrl && previewRawImg?.src !== last.rawUrl
+    const needsProc = last.procUrl && previewProcImg?.src !== last.procUrl
+    let loaded = 0
+    const total = (needsRaw ? 1 : 0) + (needsProc ? 1 : 0)
+    // if nothing new to load, just redraw with cached images
+    if (total === 0) {
+      drawPreview(last)
+      return
+    }
+
+    function onImageLoad() {
+      loaded++
+      if (loaded < total) return
+      previewedShotTs = last.ts
+      drawPreview(last)
+    }
+
+    if (needsRaw) {
+      const img = new Image()
+      img.onload = () => { previewRawImg = img; onImageLoad() }
+      img.src = last.rawUrl
+    }
+    if (needsProc) {
+      const img = new Image()
+      img.onload = () => { previewProcImg = img; onImageLoad() }
+      img.src = last.procUrl
+    }
+  }
+
+  function drawPreview(last) {
+    galleryPreview.hidden = false
+    galleryPreviewCtx.imageSmoothingEnabled = false
+    galleryPreviewCtx.imageSmoothingQuality = 'nearest'
+    // dark background
+    galleryPreviewCtx.fillStyle = '#0a0f0a'
+    galleryPreviewCtx.fillRect(0, 0, 320, 144)
+    // 1px divider line
+    galleryPreviewCtx.fillStyle = '#2a3a2a'
+    galleryPreviewCtx.fillRect(159, 0, 2, 144)
+    // raw on left half
+    if (previewRawImg) {
+      galleryPreviewCtx.drawImage(previewRawImg, 0, 0, 160, 144)
+    }
+    // processed on right half
+    if (previewProcImg) {
+      galleryPreviewCtx.drawImage(previewProcImg, 161, 0, 159, 144)
+    }
   }
   function clearGallery() {
     for (const shot of gallery) {

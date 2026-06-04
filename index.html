@@ -45,9 +45,14 @@
     </div>
     <div class="ctrl-group" role="group" aria-label="Output">
       <button id="btn-gallery" type="button" title="Show captured snapshots" disabled>
-        <span class="btn-label">Gallery</span>
-        <span id="gallery-count" class="btn-sub">0</span>
-        <span class="btn-count">Images</span>
+        <div class="gallery-left">
+          <span class="btn-label">Gallery</span>
+          <span id="gallery-count" class="btn-sub">0</span>
+          <span class="btn-count">Images</span>
+        </div>
+        <div class="gallery-right">
+          <canvas id="gallery-preview" width="320" height="144" hidden></canvas>
+        </div>
       </button>
     </div>
   </div>
