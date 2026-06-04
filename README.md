@@ -1,8 +1,10 @@
 # PixelCam
 
-A GameBoy webcam in the browser. Zero dependencies, zero backend. Runs completely client-side - no data is ever transmitted or stored.
+A lightweight GameBoy-style webcam in your browser. It crops your camera feed to 160×144 pixels, applies retro color palettes, dithering and generates nostalgic dot-matrix effects.
 
-Crops the camera feed to 160×144 (GameBoy resolution) and maps it through retro color palettes and effects.
+**100% Privacy-Friendly • Zero dependencies • Zero backend • Runs completely client-side.**
+
+### > [Try the Live Demo](https://shagu.github.io/pixelcam/)
 
 ## Color Schemes
 
