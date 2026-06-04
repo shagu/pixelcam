@@ -8,6 +8,14 @@
   const DOT_W = SRC_W * DOT_SCALE + 1
   const DOT_H = SRC_H * DOT_SCALE + 1
 
+  // 4x4 Bayer threshold matrix (hardware-ordered, values 0-15)
+  const BAYER_4X4 = [
+    [ 0,  8,  2, 10],
+    [12,  4, 14,  6],
+    [ 3, 11,  1,  9],
+    [15,  7, 13,  5],
+  ]
+
   // palette data — each entry: { id, name, colors: [[r,g,b], ...] | null }
   // colors is null for the passthrough 'original' palette
   const PALETTES = [
@@ -104,6 +112,7 @@
   const btnMode = document.getElementById('btn-mode')
   const btnStream = document.getElementById('btn-stream')
   const btnDot = document.getElementById('btn-dotmatrix')
+  const btnDither = document.getElementById('btn-dithering')
   const btnRange = document.getElementById('btn-range')
   const btnSnap = document.getElementById('btn-snapshot')
   const btnBurst = document.getElementById('btn-burst')
@@ -135,6 +144,8 @@
   let dotMatrixDesired = true // user intent
   let dotMatrixOn = false    // effective (needs scale ≥ 3)
   let fullRangeMode = false  // false = nearest-color, true = stretch luma first
+  let ditheringDesired = false // user intent
+  let ditheringOn = false    // effective (mirrors dotMatrixOn for enable/disable)
   let currentScale = 1
 
   // palette quantization with per-palette LUT cache
@@ -173,6 +184,7 @@
 
   // nearest-color quantization with 5-bit LUT cache for speed
   function quantizeImageData(imageData, palette) {
+    // passthrough mode — no palette, skip quantization
     if (!palette.colors) return
     const cache = getPaletteFlat(palette)
     const flat = cache.flat
@@ -252,6 +264,35 @@
     }
   }
 
+  // apply 4x4 Bayer dithering: shifts pixel brightness by a palette-proportional offset
+  // so quantization snaps to the next threshold, creating a checkerboard pattern
+  function applyDithering(imageData, palette) {
+    if (!palette || !palette.colors) return
+    const data = imageData.data
+    const nColors = palette.colors.length
+    const spread = 255 / (nColors - 1)
+    const w = imageData.width
+    const h = imageData.height
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4
+        const r = data[i], g = data[i + 1], b = data[i + 2]
+        // pure brightness (luminance)
+        const brightness = 0.299 * r + 0.587 * g + 0.114 * b
+        // map screen coords to 4×4 matrix
+        const mx = x % 4
+        const my = y % 4
+        // palette-proportional intensity shift
+        const bayerValue = (BAYER_4X4[my][mx] / 16) - 0.5
+        const ditherOffset = bayerValue * spread
+        // apply offset to all channels (preserves hue)
+        data[i]     = Math.max(0, Math.min(255, r + ditherOffset)) | 0
+        data[i + 1] = Math.max(0, Math.min(255, g + ditherOffset)) | 0
+        data[i + 2] = Math.max(0, Math.min(255, b + ditherOffset)) | 0
+      }
+    }
+  }
+
   // expand 1x → 3x: 2x2 source block + black gutter per pixel
   function expandDotMatrix(srcImageData, dstImageData, gutter = [0, 0, 0]) {
     const sw = srcImageData.width, sh = srcImageData.height
@@ -327,6 +368,8 @@
     const canDot = currentScale >= DOT_SCALE
     btnDot.disabled = !canDot
     dotMatrixOn = dotMatrixDesired && canDot
+    btnDither.disabled = !pixelcamMode
+    ditheringOn = ditheringDesired && pixelcamMode
 
     const unifiedMultiplier = Math.max(1, Math.round(currentScale / DOT_SCALE))
 
@@ -355,6 +398,8 @@
     btnStream.title = `Toggle original / pixelcam (current: ${pixelcamMode ? 'PixelCam' : 'Original'})`
     btnDot.classList.toggle('active', dotMatrixOn)
     btnDot.title = `Toggle dot-matrix LCD effect (current: ${dotMatrixOn ? 'On' : 'Off'})`
+    btnDither.classList.toggle('active', ditheringOn)
+    btnDither.title = `Toggle Bayer dithering (current: ${ditheringOn ? 'On' : 'Off'})`
   }
 
   function positionOverlay() {
@@ -374,10 +419,11 @@
       if (!pixelcamMode) {
         vctx.drawImage(bufCrop, 0, 0)
       } else {
-        // quantize and optionally expand
+        // quantize, dither, and optionally expand
         const img = bufCropCtx.getImageData(0, 0, SRC_W, SRC_H)
         if (fullRangeMode) stretchLuminance(img)
         else measureLuma(img)
+        if (ditheringOn) applyDithering(img, palette)
         quantizeImageData(img, palette)
         bufProcCtx.putImageData(img, 0, 0)
 
@@ -407,6 +453,8 @@
       SRC_H,
     )
     if (fullRangeMode) stretchLuminance(procImg)
+    else measureLuma(procImg)
+    if (ditheringOn) applyDithering(procImg, palette)
     quantizeImageData(procImg, palette)
 
     // raw 1x
@@ -654,6 +702,9 @@
 
   btnStream.addEventListener('click', () => {
     pixelcamMode = !pixelcamMode
+    ditheringDesired = ditheringDesired && pixelcamMode
+    ditheringOn = ditheringDesired && pixelcamMode
+    btnDither.disabled = !pixelcamMode
     updateOverlayButtons()
   })
 
@@ -661,6 +712,13 @@
     if (btnDot.disabled) return
     dotMatrixDesired = !dotMatrixDesired
     applyScale()
+  })
+
+  btnDither.addEventListener('click', () => {
+    if (btnDither.disabled) return
+    ditheringDesired = !ditheringDesired
+    ditheringOn = ditheringDesired
+    updateOverlayButtons()
   })
 
   btnRange.addEventListener('click', () => {
