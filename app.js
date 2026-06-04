@@ -162,7 +162,8 @@
   let dotMatrixDesired = true // user intent
   let dotMatrixOn = false    // effective (needs scale ≥ 3)
   let fullRangeMode = false  // false = nearest-color, true = stretch luma first
-  let ditherMode = 2         // 0=Off, 1=Bayer 2x2, 2=Bayer 4x4 (default), 3=Bayer 8x8
+  let ditherDesiredMode = 2  // remember user choice: 0=off, 1=2x2, 2=4x4 (default), 3=8x8
+  let ditherMode = 2         // effective runtime state used by loops
   let currentScale = 1
 
   // palette quantization with per-palette LUT cache
@@ -400,7 +401,8 @@
     btnDot.disabled = !canDot
     dotMatrixOn = dotMatrixDesired && canDot
     btnDither.disabled = !pixelcamMode
-    if (!pixelcamMode) ditherMode = 0 // reset when leaving PixelCam mode
+    // if not in pixelcam mode, effective dither is off but preference is remembered
+    ditherMode = pixelcamMode ? ditherDesiredMode : 0
 
     const unifiedMultiplier = Math.max(1, Math.round(currentScale / DOT_SCALE))
 
@@ -751,7 +753,8 @@
 
   btnDither.addEventListener('click', () => {
     if (btnDither.disabled) return
-    ditherMode = (ditherMode + 1) % 4
+    // cycle user preference through 0, 1, 2, 3
+    ditherDesiredMode = (ditherDesiredMode + 1) % 4
     updateOverlayButtons()
     applyScale()
   })
