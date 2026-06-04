@@ -35,3 +35,7 @@ Each snapshot produces **3 image variants**:
 | Raw | 160×144 | Cropped camera feed, no processing |
 | Processed | 160×144 | Palettized with current effects applied |
 | Dot-Matrix | 480×432 | 3× upscaled with LCD grid pattern |
+
+## Screenshot
+
+![screenshot](./screenshot.png)
