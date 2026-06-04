@@ -948,6 +948,33 @@
     }
   }
 
+  // detect if both facing modes map to different physical cameras
+  async function detectFacingModes() {
+    const otherMode = currentFacingMode === 'user' ? 'environment' : 'user'
+    try {
+      const [streamA, streamB] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: currentFacingMode }, audio: false }),
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: otherMode }, audio: false }),
+      ])
+      const idA = streamA.getVideoTracks()[0].getSettings().deviceId
+      const idB = streamB.getVideoTracks()[0].getSettings().deviceId
+      streamA.getTracks().forEach(t => t.stop())
+      streamB.getTracks().forEach(t => t.stop())
+      if (idA !== idB) {
+        btnFacing.hidden = false
+        btnFacing.style.display = ''
+        return true
+      }
+      btnFacing.hidden = true
+      btnFacing.style.display = 'none'
+      return false
+    } catch {
+      btnFacing.hidden = true
+      btnFacing.style.display = 'none'
+      return false
+    }
+  }
+
   // init: request camera, start render loop
   async function init() {
     updateModeButton()
@@ -959,6 +986,12 @@
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showError('getUserMedia not supported in this browser.')
       return
+    }
+
+    // Detect if both facing modes are available before showing the toggle button
+    const hasBothModes = await detectFacingModes()
+    if (!hasBothModes) {
+      currentFacingMode = 'user'
     }
 
     await startCamera(currentFacingMode)
