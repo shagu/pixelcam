@@ -385,11 +385,17 @@
   // integer scale: largest factor that fits the viewport
   function computeScale() {
     const wrap = document.getElementById('viewport-wrap')
+    if (!wrap) return 1
+
+    /* read exact layout dimensions computed by css flexbox */
     const availW = wrap.clientWidth
     const availH = wrap.clientHeight
+
     if (availW <= 0 || availH <= 0) return 1
+
     const sx = Math.floor(availW / SRC_W)
     const sy = Math.floor(availH / SRC_H)
+
     return Math.max(1, Math.min(sx, sy))
   }
 
