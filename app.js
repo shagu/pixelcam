@@ -412,6 +412,7 @@
   // main render loop
   function render() {
     if (video.readyState >= 2) {
+      vctx.fillRect(0, 0, viewport.width, viewport.height)
       drawCroppedVideo(bufCropCtx)
 
       const palette = PALETTES[paletteIndex]
@@ -706,6 +707,7 @@
     ditheringOn = ditheringDesired && pixelcamMode
     btnDither.disabled = !pixelcamMode
     updateOverlayButtons()
+    applyScale()
   })
 
   btnDot.addEventListener('click', () => {
@@ -719,6 +721,7 @@
     ditheringDesired = !ditheringDesired
     ditheringOn = ditheringDesired
     updateOverlayButtons()
+    applyScale()
   })
 
   btnRange.addEventListener('click', () => {
