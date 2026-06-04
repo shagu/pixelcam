@@ -208,6 +208,12 @@ canvas#viewport {
   border-color: var(--accent);
 }
 
+/* Dithering button: ❖ icon, grayed out when OFF */
+#viewport-overlay #btn-dithering {
+  font-size: 16px;
+  color: #555;
+}
+
 .btn-label {
   font-size: 11px;
   text-transform: uppercase;

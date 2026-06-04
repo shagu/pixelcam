@@ -8,12 +8,30 @@
   const DOT_W = SRC_W * DOT_SCALE + 1
   const DOT_H = SRC_H * DOT_SCALE + 1
 
-  // 4x4 Bayer threshold matrix (hardware-ordered, values 0-15)
+  // 2x2 Bayer threshold matrix (values 0-3)
+  const BAYER_2X2 = [
+    [0, 2],
+    [3, 1],
+  ]
+
+  // 4x4 Bayer threshold matrix (values 0-15)
   const BAYER_4X4 = [
     [ 0,  8,  2, 10],
     [12,  4, 14,  6],
     [ 3, 11,  1,  9],
     [15,  7, 13,  5],
+  ]
+
+  // 8x8 Bayer threshold matrix (values 0-63)
+  const BAYER_8X8 = [
+    [ 0, 48, 12, 60,  3, 51, 15, 63],
+    [32, 16, 44, 28, 35, 19, 47, 31],
+    [ 8, 56,  4, 52, 11, 59,  7, 55],
+    [40, 24, 36, 20, 43, 27, 39, 23],
+    [ 2, 50, 14, 62,  1, 49, 13, 61],
+    [34, 18, 46, 30, 33, 17, 45, 29],
+    [10, 58,  6, 54,  9, 57,  5, 53],
+    [42, 26, 38, 22, 41, 25, 37, 21],
   ]
 
   // palette data — each entry: { id, name, colors: [[r,g,b], ...] | null }
@@ -144,8 +162,7 @@
   let dotMatrixDesired = true // user intent
   let dotMatrixOn = false    // effective (needs scale ≥ 3)
   let fullRangeMode = false  // false = nearest-color, true = stretch luma first
-  let ditheringDesired = false // user intent
-  let ditheringOn = false    // effective (mirrors dotMatrixOn for enable/disable)
+  let ditherMode = 2         // 0=Off, 1=Bayer 2x2, 2=Bayer 4x4 (default), 3=Bayer 8x8
   let currentScale = 1
 
   // palette quantization with per-palette LUT cache
@@ -264,31 +281,45 @@
     }
   }
 
-  // apply 4x4 Bayer dithering: shifts pixel brightness by a palette-proportional offset
-  // so quantization snaps to the next threshold, creating a checkerboard pattern
+  // unified dithering: adapts to ditherMode (0=Off, 1=2x2, 2=4x4, 3=8x8)
+  // grayscale dither via normalized Bayer threshold offset
   function applyDithering(imageData, palette) {
-    if (!palette || !palette.colors) return
+    if (ditherMode === 0 || !palette || !palette.colors) return
+
     const data = imageData.data
-    const nColors = palette.colors.length
-    const spread = 255 / (nColors - 1)
     const w = imageData.width
     const h = imageData.height
+
+    // select matrix properties depending on the state
+    let size, matrix
+    if (ditherMode === 1) { size = 2; matrix = BAYER_2X2 }
+    else if (ditherMode === 2) { size = 4; matrix = BAYER_4X4 }
+    else { size = 8; matrix = BAYER_8X8 }
+
+    const maxVal = size * size
+
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4
         const r = data[i], g = data[i + 1], b = data[i + 2]
-        // pure brightness (luminance)
+
+        const mx = x % size
+        const my = y % size
+
+        // extract perceived luminance
         const brightness = 0.299 * r + 0.587 * g + 0.114 * b
-        // map screen coords to 4×4 matrix
-        const mx = x % 4
-        const my = y % 4
-        // palette-proportional intensity shift
-        const bayerValue = (BAYER_4X4[my][mx] / 16) - 0.5
-        const ditherOffset = bayerValue * spread
-        // apply offset to all channels (preserves hue)
-        data[i]     = Math.max(0, Math.min(255, r + ditherOffset)) | 0
-        data[i + 1] = Math.max(0, Math.min(255, g + ditherOffset)) | 0
-        data[i + 2] = Math.max(0, Math.min(255, b + ditherOffset)) | 0
+
+        // scale Bayer index into a clean normalized 0.0–1.0 range
+        const bayerNormalized = (matrix[my][mx] + 0.5) / maxVal
+
+        // apply contrast shift (dampened to 52 for optimal checkerboards)
+        const ditherOffset = (bayerNormalized - 0.5) * 52
+        const finalBrightness = Math.max(0, Math.min(255, brightness + ditherOffset))
+
+        // write uniform grayscale back to frame buffer
+        data[i]     = finalBrightness | 0
+        data[i + 1] = finalBrightness | 0
+        data[i + 2] = finalBrightness | 0
       }
     }
   }
@@ -369,7 +400,7 @@
     btnDot.disabled = !canDot
     dotMatrixOn = dotMatrixDesired && canDot
     btnDither.disabled = !pixelcamMode
-    ditheringOn = ditheringDesired && pixelcamMode
+    if (!pixelcamMode) ditherMode = 0 // reset when leaving PixelCam mode
 
     const unifiedMultiplier = Math.max(1, Math.round(currentScale / DOT_SCALE))
 
@@ -398,8 +429,12 @@
     btnStream.title = `Toggle original / pixelcam (current: ${pixelcamMode ? 'PixelCam' : 'Original'})`
     btnDot.classList.toggle('active', dotMatrixOn)
     btnDot.title = `Toggle dot-matrix LCD effect (current: ${dotMatrixOn ? 'On' : 'Off'})`
-    btnDither.classList.toggle('active', ditheringOn)
-    btnDither.title = `Toggle Bayer dithering (current: ${ditheringOn ? 'On' : 'Off'})`
+    // single .active class for any enabled dither mode
+    btnDither.classList.toggle('active', ditherMode > 0)
+    if (ditherMode === 1) btnDither.title = 'Dithering: Bayer 2x2'
+    else if (ditherMode === 2) btnDither.title = 'Dithering: Bayer 4x4'
+    else if (ditherMode === 3) btnDither.title = 'Dithering: Bayer 8x8'
+    else btnDither.title = 'Dithering: OFF'
   }
 
   function positionOverlay() {
@@ -424,7 +459,7 @@
         const img = bufCropCtx.getImageData(0, 0, SRC_W, SRC_H)
         if (fullRangeMode) stretchLuminance(img)
         else measureLuma(img)
-        if (ditheringOn) applyDithering(img, palette)
+        if (ditherMode > 0) applyDithering(img, palette)
         quantizeImageData(img, palette)
         bufProcCtx.putImageData(img, 0, 0)
 
@@ -455,7 +490,7 @@
     )
     if (fullRangeMode) stretchLuminance(procImg)
     else measureLuma(procImg)
-    if (ditheringOn) applyDithering(procImg, palette)
+    if (ditherMode > 0) applyDithering(procImg, palette)
     quantizeImageData(procImg, palette)
 
     // raw 1x
@@ -703,8 +738,6 @@
 
   btnStream.addEventListener('click', () => {
     pixelcamMode = !pixelcamMode
-    ditheringDesired = ditheringDesired && pixelcamMode
-    ditheringOn = ditheringDesired && pixelcamMode
     btnDither.disabled = !pixelcamMode
     updateOverlayButtons()
     applyScale()
@@ -718,8 +751,7 @@
 
   btnDither.addEventListener('click', () => {
     if (btnDither.disabled) return
-    ditheringDesired = !ditheringDesired
-    ditheringOn = ditheringDesired
+    ditherMode = (ditherMode + 1) % 4
     updateOverlayButtons()
     applyScale()
   })
