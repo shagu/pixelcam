@@ -412,7 +412,14 @@
     const availH = wrap.clientHeight
 
     const result = computeScale()
-    currentScale = result.scale
+    /* harmonize scale with the 3×3 dot-matrix grid: round down
+       to nearest multiple of DOT_SCALE so both modes render at
+       identical CSS dimensions (160·3k+correction = 481·k) */
+    let scale = result.scale
+    if (result.canDot) {
+      scale = Math.floor(result.scale / DOT_SCALE) * DOT_SCALE
+    }
+    currentScale = scale
 
     const canDot = result.canDot
     btnDot.disabled = !canDot
@@ -439,12 +446,14 @@
         viewport.style.height = (DOT_H * unifiedMultiplier) + 'px'
       }
     } else {
-      /* linear integer scaling: 1x = 160×144, 2x = 320×288, 3x = 480×432, etc. */
+      /* linear integer scaling: 1x = 160×144, 2x = 320×288, 3x = 480×432, etc.
+         +1px per 3× block moiré prevention / size consistency with dot-matrix mode */
       if (viewport.width !== SRC_W) viewport.width = SRC_W
       if (viewport.height !== SRC_H) viewport.height = SRC_H
 
-      const cssW = SRC_W * currentScale
-      const cssH = SRC_H * currentScale
+      const cssCorrection = Math.floor(currentScale / DOT_SCALE)
+      const cssW = SRC_W * currentScale + cssCorrection
+      const cssH = SRC_H * currentScale + cssCorrection
       viewport.style.width = cssW + 'px'
       viewport.style.height = cssH + 'px'
     }
