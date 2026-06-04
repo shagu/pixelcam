@@ -382,47 +382,71 @@
     return true
   }
 
-  // integer scale: largest factor that fits the viewport
+  // returns { scale, canDot }
+  // scale     = 1, 2, 3, 4, 5, ... — linear integer scaling
+  // canDot    = true only when scale ≥ 3 AND the dot-matrix canvas fits
   function computeScale() {
     const wrap = document.getElementById('viewport-wrap')
-    if (!wrap) return 1
+    if (!wrap) return { scale: 1, canDot: false }
 
     /* read exact layout dimensions computed by css flexbox */
     const availW = wrap.clientWidth
     const availH = wrap.clientHeight
 
-    if (availW <= 0 || availH <= 0) return 1
+    if (availW <= 0 || availH <= 0) return { scale: 1, canDot: false }
 
-    const sx = Math.floor(availW / SRC_W)
-    const sy = Math.floor(availH / SRC_H)
+    /* largest integer scale that fits as 160×scale × 144×scale */
+    const scale = Math.max(1, Math.min(Math.floor(availW / SRC_W), Math.floor(availH / SRC_H)))
 
-    return Math.max(1, Math.min(sx, sy))
+    /* dot-matrix is available for every scale ≥ 3.  The
+       unifiedMultiplier is computed in applyScale() and clamped
+       there if the scaled canvas would overflow. */
+    let canDot = scale >= DOT_SCALE
+
+    return { scale, canDot }
   }
 
   function applyScale() {
-    currentScale = computeScale()
+    const wrap = document.getElementById('viewport-wrap')
+    const availW = wrap.clientWidth
+    const availH = wrap.clientHeight
 
-    const canDot = currentScale >= DOT_SCALE
+    const result = computeScale()
+    currentScale = result.scale
+
+    const canDot = result.canDot
     btnDot.disabled = !canDot
     dotMatrixOn = dotMatrixDesired && canDot
     btnDither.disabled = !pixelcamMode
     // if not in pixelcam mode, effective dither is off but preference is remembered
     ditherMode = pixelcamMode ? ditherDesiredMode : 0
 
-    const unifiedMultiplier = Math.max(1, Math.round(currentScale / DOT_SCALE))
-
     if (pixelcamMode && dotMatrixOn) {
       if (viewport.width !== DOT_W) viewport.width = DOT_W
       if (viewport.height !== DOT_H) viewport.height = DOT_H
 
-      viewport.style.width = (DOT_W * unifiedMultiplier) + 'px'
-      viewport.style.height = (DOT_H * unifiedMultiplier) + 'px'
+      let unifiedMultiplier = Math.max(1, Math.round(currentScale / DOT_SCALE))
+      // clamp to what actually fits
+      const maxM = Math.min(Math.floor(availW / DOT_W), Math.floor(availH / DOT_H))
+      if (maxM < 1) {
+        // dot-matrix canvas doesn't fit at all — disable it
+        dotMatrixOn = false
+        btnDot.disabled = true
+        btnDither.disabled = true
+      } else {
+        unifiedMultiplier = Math.max(1, Math.min(unifiedMultiplier, maxM))
+        viewport.style.width = (DOT_W * unifiedMultiplier) + 'px'
+        viewport.style.height = (DOT_H * unifiedMultiplier) + 'px'
+      }
     } else {
+      /* linear integer scaling: 1x = 160×144, 2x = 320×288, 3x = 480×432, etc. */
       if (viewport.width !== SRC_W) viewport.width = SRC_W
       if (viewport.height !== SRC_H) viewport.height = SRC_H
 
-      viewport.style.width = ((SRC_W * DOT_SCALE * unifiedMultiplier) + unifiedMultiplier) + 'px'
-      viewport.style.height = ((SRC_H * DOT_SCALE * unifiedMultiplier) + unifiedMultiplier) + 'px'
+      const cssW = SRC_W * currentScale
+      const cssH = SRC_H * currentScale
+      viewport.style.width = cssW + 'px'
+      viewport.style.height = cssH + 'px'
     }
 
     vctx.imageSmoothingEnabled = false
