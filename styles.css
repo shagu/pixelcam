@@ -220,51 +220,56 @@ canvas#viewport {
   100% { opacity: 0; }
 }
 
-#viewport-overlay {
-  position: absolute;
+#canvas-controls {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  z-index: 6;
-  pointer-events: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 0 12px;
 }
-#viewport-overlay .icon-btn {
-  pointer-events: auto;
-  background: var(--bg-2);
-  color: var(--fg);
+#canvas-controls .toolbar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  background: var(--bg);
   border: 1px solid var(--border);
-  width: 36px;
-  height: 36px;
-  font-size: 18px;
+  border-radius: 6px;
+  padding: 3px;
+  box-shadow: 0 2px 8px #000a, inset 0 1px 0 #fff1;
+}
+#canvas-controls .icon-btn {
+  background: transparent;
+  color: var(--fg);
+  border: none;
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: var(--shadow);
+  border-radius: 4px;
   font-family: inherit;
   padding: 0;
+  transition: background 0.1s, color 0.1s;
 }
-#viewport-overlay .icon-btn:hover:not(:disabled) {
+#canvas-controls .icon-btn:hover:not(:disabled) {
   background: var(--accent-dk);
   color: #fff;
 }
-#viewport-overlay .icon-btn:active:not(:disabled) {
-  transform: translateY(1px);
+#canvas-controls .icon-btn:active:not(:disabled) {
+  transform: scale(0.95);
 }
-#viewport-overlay .icon-btn:disabled {
-  opacity: 0.35;
+#canvas-controls .icon-btn:disabled {
+  opacity: 0.25;
   cursor: not-allowed;
 }
-#viewport-overlay .icon-btn.active {
+#canvas-controls .icon-btn.active {
   background: var(--accent);
   color: #000;
-  border-color: var(--accent);
 }
-
-/* Dithering button: ❖ icon, grayed out when OFF */
-#viewport-overlay #btn-dithering {
-  font-size: 16px;
+#canvas-controls #btn-dithering:not(.active) {
   color: #555;
 }
 

@@ -140,7 +140,6 @@
   const galleryPreviewCtx = galleryPreview.getContext('2d')
   const modeName = document.getElementById('mode-name')
   const modeCount = document.getElementById('mode-count')
-  const overlay = document.getElementById('viewport-overlay')
   const rangeName = document.getElementById('range-name')
   const rangeCount = document.getElementById('range-count')
   const errorMsg = document.getElementById('error-msg')
@@ -463,7 +462,6 @@
     vctx.imageSmoothingEnabled = false
 
     updateOverlayButtons()
-    positionOverlay()
   }
 
   function updateOverlayButtons() {
@@ -475,13 +473,6 @@
     btnDither.classList.toggle('active', ditherMode > 0)
     if (ditherMode === 2) btnDither.title = 'Dithering: Bayer 4x4'
     else btnDither.title = 'Dithering: OFF'
-  }
-
-  function positionOverlay() {
-    const r = viewport.getBoundingClientRect()
-    const wrapR = viewport.parentElement.getBoundingClientRect()
-    overlay.style.left = (r.right - wrapR.left + 8) + 'px'
-    overlay.style.top = (r.top - wrapR.top) + 'px'
   }
 
   // main render loop
