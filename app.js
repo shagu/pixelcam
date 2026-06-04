@@ -473,9 +473,7 @@
     btnDot.title = `Toggle dot-matrix LCD effect (current: ${dotMatrixOn ? 'On' : 'Off'})`
     // single .active class for any enabled dither mode
     btnDither.classList.toggle('active', ditherMode > 0)
-    if (ditherMode === 1) btnDither.title = 'Dithering: Bayer 2x2'
-    else if (ditherMode === 2) btnDither.title = 'Dithering: Bayer 4x4'
-    else if (ditherMode === 3) btnDither.title = 'Dithering: Bayer 8x8'
+    if (ditherMode === 2) btnDither.title = 'Dithering: Bayer 4x4'
     else btnDither.title = 'Dithering: OFF'
   }
 
@@ -867,8 +865,8 @@
 
   btnDither.addEventListener('click', () => {
     if (btnDither.disabled) return
-    // cycle user preference through 0, 1, 2, 3
-    ditherDesiredMode = (ditherDesiredMode + 1) % 4
+    // cycle user preference through Off (0) → 4x4 (2) → Off
+    ditherDesiredMode = ditherDesiredMode === 0 ? 2 : 0
     updateOverlayButtons()
     applyScale()
   })
