@@ -152,6 +152,7 @@
 
   const btnMode = document.getElementById('btn-mode')
   const btnStream = document.getElementById('btn-stream')
+  const btnFacing = document.getElementById('btn-facing')
   const btnDot = document.getElementById('btn-dotmatrix')
   const btnDither = document.getElementById('btn-dithering')
   const btnRange = document.getElementById('btn-range')
@@ -189,6 +190,7 @@
   let ditherDesiredMode = 2  // remember user choice: 0=off, 1=2x2, 2=4x4 (default), 3=8x8
   let ditherMode = 2         // effective runtime state used by loops
   let currentScale = 1
+  let currentFacingMode = 'user'
 
   // palette quantization with per-palette LUT cache
   const paletteCache = new WeakMap()
@@ -490,6 +492,8 @@
   function updateOverlayButtons() {
     btnStream.classList.toggle('active', pixelcamMode)
     btnStream.title = `Toggle original / pixelcam (current: ${pixelcamMode ? 'PixelCam' : 'Original'})`
+    btnFacing.classList.toggle('active', currentFacingMode === 'user')
+    btnFacing.title = `Facing Mode: ${currentFacingMode}`
     btnDot.classList.toggle('active', dotMatrixOn)
     btnDot.title = `Toggle dot-matrix LCD effect (current: ${dotMatrixOn ? 'On' : 'Off'})`
     // single .active class for any enabled dither mode
@@ -871,6 +875,12 @@
     applyScale()
   })
 
+  btnFacing.addEventListener('click', async () => {
+    currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user'
+    updateOverlayButtons()
+    await startCamera(currentFacingMode)
+  })
+
   btnDot.addEventListener('click', () => {
     if (btnDot.disabled) return
     dotMatrixDesired = !dotMatrixDesired
@@ -920,6 +930,24 @@
 
   window.addEventListener('resize', applyScale)
 
+  async function startCamera(facingMode) {
+    if (video.srcObject) {
+      video.srcObject.getTracks().forEach(track => track.stop())
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: facingMode },
+        audio: false,
+      })
+      video.srcObject = stream
+      await video.play()
+      applyScale()
+    } catch (err) {
+      showError('Camera access denied or unavailable: ' + (err && err.message ? err.message : err))
+    }
+  }
+
   // init: request camera, start render loop
   async function init() {
     updateModeButton()
@@ -932,18 +960,9 @@
       showError('getUserMedia not supported in this browser.')
       return
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
-        audio: false,
-      })
-      video.srcObject = stream
-      await video.play()
-      applyScale()
-      requestAnimationFrame(render)
-    } catch (err) {
-      showError('Camera access denied or unavailable: ' + (err && err.message ? err.message : err))
-    }
+
+    await startCamera(currentFacingMode)
+    requestAnimationFrame(render)
   }
 
   function showError(msg) {
