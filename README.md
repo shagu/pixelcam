@@ -4,39 +4,30 @@ A lightweight GameBoy-style webcam in your browser. It crops your camera feed to
 
 **100% Privacy-Friendly • Zero dependencies • Zero backend • Runs completely client-side.**
 
-### > [Try the Live Demo](https://shagu.github.io/pixelcam/)
+#### > [Try the Live Demo](https://shagu.github.io/pixelcam/)
 
 ## Color Schemes
+*Use the **Mode** button to cycle through presets:*
 
-| Palette | Colors |
-|---------|--------|
-| GameBoy Classic | 4 |
-| GameBoy Pocket | 4 |
-| GameBoy Color | 56 |
-| Standard EGA | 16 |
-| Standard VGA | 256 |
-| Original | ∞ |
-
-Cycle through them with the **Mode** button.
+- **GameBoy Classic** (4 colors)
+- **GameBoy Pocket** (4 colors)
+- **GameBoy Color** (56 colors)
+- **Standard EGA** (16 colors)
+- **Standard VGA** (256 colors)
+- **Original** (∞ colors)
 
 ## Rendering Modes
+*Toggle between modes with the **Color Range** button:*
 
-| Mode | Description |
-|------|-------------|
-| Closest Match | Picks the palette colour nearest to each pixel (Euclidean in RGB space) |
-| Full Palette | Stretches luminance so the darkest pixel maps to black and brightest to white, then quantizes |
-
-Toggle between them with the **Color Range** button.
+- **Closest Match**: Maps each pixel to its nearest palette color (Euclidean distance in RGB space).
+- **Full Palette**: Stretches luminance from black to white before quantization.
 
 ## Capture Variants
+*Each snapshot produces three variants:*
 
-Each snapshot produces **3 image variants**:
-
-| Variant | Resolution | Description |
-|---------|-----------|-------------|
-| Raw | 160×144 | Cropped camera feed, no processing |
-| Processed | 160×144 | Palettized with current effects applied |
-| Dot-Matrix | 480×432 | 3× upscaled with LCD grid pattern |
+- **Raw** (`160×144`): The pure, cropped camera feed.
+- **Processed** (`160×144`): The feed with your chosen palette and effects.
+- **Dot-Matrix** (`480×432`): A 3× upscaled version with a retro LCD grid pattern.
 
 ## Screenshot
 
